@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>KAGE — 2.5D Roguelike Ninja</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-wrapper">
+    <canvas id="game-canvas"></canvas>
+
+    <!-- HUD -->
+    <div id="hud" class="hidden">
+      <div class="hud-left">
+        <div class="hp-bar-wrap">
+          <span class="hud-label">HP</span>
+          <div class="hp-bar">
+            <div id="hp-fill" class="hp-fill"></div>
+          </div>
+          <span id="hp-text" class="hud-value">5/5</span>
+        </div>
+
+        <div class="qi-bar-wrap">
+          <span class="hud-label">ЦИ</span>
+          <div class="qi-bar">
+            <div id="qi-fill" class="qi-fill"></div>
+          </div>
+          <span id="shield-badge" class="shield-badge hidden">🛡 <span id="shield-val">0</span></span>
+        </div>
+
+        <div class="xp-bar-wrap">
+          <span class="hud-label">LVL <span id="lvl-num">1</span></span>
+          <div class="xp-bar">
+            <div id="xp-fill" class="xp-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="wave-badge">ВОЛНА <span id="wave-num">1</span></div>
+        <div id="combo-box" class="combo-box hidden"><span id="combo-val">0</span> КОМБО</div>
+      </div>
+
+      <div class="hud-right">
+        <div class="status-box"><span class="hud-label">СЮР</span><span id="shuriken-count" class="hud-value">5</span></div>
+        <div class="status-box"><span class="hud-label">РЫВОК</span><span id="dash-status" class="hud-value">ГОТОВ</span></div>
+        <div class="score-box">
+          <span class="hud-label">СЧЁТ</span>
+          <span id="score-val" class="hud-value">0</span>
+        </div>
+        <button id="btn-mute" class="icon-btn" title="Звук">🔊</button>
+        <button id="btn-pause" class="icon-btn" title="Пауза">⏸</button>
+      </div>
+    </div>
+
+    <!-- Active Passives Mini-Bar -->
+    <div id="passives-bar" class="hidden"></div>
+
+    <!-- Start Screen -->
+    <div id="screen-start" class="overlay">
+      <div class="panel">
+        <div class="title-katakana">影の印</div>
+        <h1 class="game-title">KAGE: ROGUELIKE</h1>
+        <p class="subtitle">Авто-катана • Рисуй иероглифы пальцем для магии синоби</p>
+
+        <div class="kanji-preview-grid">
+          <div class="kp-item"><span class="kp-char">火</span><span>Огонь (Взрыв)</span></div>
+          <div class="kp-item"><span class="kp-char">电</span><span>Молния (Цепь)</span></div>
+          <div class="kp-item"><span class="kp-char">山</span><span>Гора (Щит)</span></div>
+          <div class="kp-item"><span class="kp-char">风</span><span>Ветер (Вихрь)</span></div>
+        </div>
+
+        <div class="controls-grid">
+          <div class="ctrl-item"><kbd>WASD</kbd> / <kbd>Джойстик</kbd> <span>Движение (атака авто)</span></div>
+          <div class="ctrl-item"><kbd>F</kbd> / <kbd>Кнопка 印</kbd> <span>Печать: нарисуй иероглиф</span></div>
+        </div>
+
+        <div class="best-score-line">Рекорд: <span id="best-score-start">0</span></div>
+        <button id="btn-start" class="pixel-btn primary">В БОЙ</button>
+      </div>
+    </div>
+
+    <!-- Seal Drawing Pad (Calligraphy Overlay) -->
+    <div id="seal-overlay" class="hidden">
+      <div class="seal-header">
+        <div id="seal-title" class="seal-title">НАРИСУЙ ИЕРОГЛИФ (ЗАМЕДЛЕНИЕ)</div>
+        <div class="seal-hints">
+          <button class="hint-btn" data-kanji="fire">火 Огонь</button>
+          <button class="hint-btn" data-kanji="lightning">电 Молния</button>
+          <button class="hint-btn" data-kanji="shield">山 Щит</button>
+          <button class="hint-btn" data-kanji="wind">风 Ветер</button>
+        </div>
+      </div>
+
+      <div class="seal-pad-wrap">
+        <canvas id="seal-canvas" width="240" height="240"></canvas>
+        <div id="seal-autocast-bar"><div id="seal-autocast-fill"></div></div>
+      </div>
+
+      <div class="seal-actions">
+        <button id="btn-seal-clear" class="pixel-btn">СБРОС</button>
+        <button id="btn-seal-cast" class="pixel-btn primary">КАСТ ✓</button>
+        <button id="btn-seal-cancel" class="pixel-btn">ОТМЕНА</button>
+      </div>
+    </div>
+
+    <!-- Roguelike Level-Up Draft -->
+    <div id="screen-levelup" class="overlay hidden">
+      <div class="panel levelup-panel">
+        <div class="title-katakana">修行 • НОВЫЙ УРОВЕНЬ</div>
+        <h2 id="draft-heading">ВЫБЕРИ УСИЛЕНИЕ</h2>
+        <div id="draft-cards" class="draft-cards"></div>
+      </div>
+    </div>
+
+    <!-- Pause Screen -->
+    <div id="screen-pause" class="overlay hidden">
+      <div class="panel">
+        <h2>ПАУЗА</h2>
+        <button id="btn-resume" class="pixel-btn primary">ПРОДОЛЖИТЬ</button>
+        <button id="btn-restart-pause" class="pixel-btn">ЗАНОВО</button>
+      </div>
+    </div>
+
+    <!-- Game Over Screen -->
+    <div id="screen-gameover" class="overlay hidden">
+      <div class="panel">
+        <h2 class="gameover-title">ПАЛ В БОЮ</h2>
+        <div class="stats-list">
+          <div>Уровень: <strong id="final-lvl">1</strong></div>
+          <div>Волна: <strong id="final-wave">1</strong></div>
+          <div>Счёт: <strong id="final-score">0</strong></div>
+          <div>Рекорд: <strong id="final-best">0</strong></div>
+        </div>
+        <button id="btn-restart" class="pixel-btn primary">ЕЩЁ РАЗ</button>
+      </div>
+    </div>
+
+    <!-- Mobile / Touch & Action Controls -->
+    <div id="touch-controls" class="hidden">
+      <div id="joystick-zone">
+        <div id="joystick-base">
+          <div id="joystick-knob"></div>
+        </div>
+      </div>
+      <div id="action-buttons">
+        <div class="touch-row">
+          <button id="touch-attack" class="touch-btn small">⚔</button>
+          <button id="touch-shuriken" class="touch-btn small">✦</button>
+          <button id="touch-dash" class="touch-btn small">💨</button>
+        </div>
+        <button id="touch-seal" class="touch-btn seal">
+          <span class="seal-kanji">印</span>
+          <span class="seal-sub">ПЕЧАТЬ</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="src/audio.js"></script>
+  <script src="src/sprites.js"></script>
+  <script src="src/kanji.js"></script>
+  <script src="src/game.js"></script>
+</body>
+</html>
