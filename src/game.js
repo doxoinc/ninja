@@ -12,6 +12,9 @@
   const screenLevelUp = document.getElementById('screen-levelup');
   const draftCardsEl = document.getElementById('draft-cards');
   const draftHeadingEl = document.getElementById('draft-heading');
+  const btnReroll = document.getElementById('btn-reroll');
+  const dangerEl = document.getElementById('danger-vignette');
+  const gameWrapper = document.getElementById('game-wrapper');
   const sealOverlay = document.getElementById('seal-overlay');
   const sealTitleEl = document.getElementById('seal-title');
   const sealCanvas = document.getElementById('seal-canvas');
@@ -95,6 +98,8 @@
     { icon: '手', title: 'Связка сюрикенов', desc: '+2 сюрикена', apply: (p) => { p.maxShurikens += 2; p.shurikens += 2; } },
     { icon: '印', title: 'Мастер печатей', desc: 'Печать стоит на 8 Ци меньше', apply: (p) => { p.skillCost = Math.max(10, p.skillCost - 8); } },
     { icon: '盾', title: 'Священный щит', desc: 'Сразу +4 щита', apply: (p) => { p.shield += 4; } },
+    { icon: '血', title: 'Жажда крови', desc: 'Каждое 5-е убийство лечит 1 HP (стакается)', apply: (p) => { p.bloodthirst += 1; } },
+    { icon: '疾', title: 'Быстрый рывок', desc: 'Перезарядка рывка −25%', apply: (p) => { p.dashMult *= 0.75; } },
   ];
 
   // Wave-reward techniques: fire on their own cooldown (auto-battle)
@@ -272,6 +277,7 @@
       maxShurikens: 8,
       shurikenRegen: 0,
       dashCd: 0,
+      dashMult: 1,
       dashTimer: 0,
       dashDirX: 1,
       dashDirY: 0,
@@ -287,6 +293,9 @@
       level: 1,
       dmgBonus: 1,
       picks: [],
+      kills: 0,
+      bloodthirst: 0, // HP healed every 5th kill
+      rerolls: 2,     // draft reroll charges per run
       abilities: {}, // id -> { lv, t }
     };
   }
@@ -305,6 +314,7 @@
     seal = { strokes: [], current: null, timer: 0, guideId: null };
     sealOverlay.classList.add('hidden');
     screenLevelUp.classList.add('hidden');
+    currentDraft = null;
     renderPicks();
 
     wave = 1;
@@ -553,7 +563,7 @@
     player.dashDirX = dx;
     player.dashDirY = dy;
     player.dashTimer = 0.16;
-    player.dashCd = 1.1;
+    player.dashCd = 1.1 * player.dashMult;
     player.invuln = Math.max(player.invuln, 0.24);
     Audio.dash();
     spawnSmoke(player.x, player.y - 4, 7, '#8da4d0');
@@ -573,6 +583,12 @@
       enemies.splice(index, 1);
       combo++;
       comboTimer = 2.8;
+      player.kills++;
+      if (player.bloodthirst > 0 && player.kills % 5 === 0 && player.hp < player.maxHp) {
+        const heal = Math.min(player.bloodthirst, player.maxHp - player.hp);
+        player.hp += heal;
+        addText(player.x, player.y - 16, `+${heal} HP`, '#6ee7b7');
+      }
       const gained = e.scoreVal * Math.min(5, 1 + Math.floor(combo / 3));
       score += gained;
       spawnSmoke(e.x, e.y - 5, 10, '#ff8fa3');
@@ -659,6 +675,8 @@
       dashStatusEl.classList.add('cooldown');
     }
 
+    dangerEl.classList.toggle('on', state === 'playing' && player.hp > 0 && player.hp <= 2);
+
     if (combo >= 2) {
       comboBox.classList.remove('hidden');
       comboValEl.textContent = combo;
@@ -683,11 +701,14 @@
   }
 
   function openLevelUp() {
+    gameWrapper.classList.remove('lvl-flash');
+    void gameWrapper.offsetWidth; // restart the CSS flash
+    gameWrapper.classList.add('lvl-flash');
     openDraft({
       kind: 'passive',
       title: '修行 • НОВЫЙ УРОВЕНЬ',
       heading: 'ВЫБЕРИ УСИЛЕНИЕ',
-      options: shuffle(UPGRADES).slice(0, 3).map((u) => ({
+      makeOptions: () => shuffle(UPGRADES).slice(0, 3).map((u) => ({
         icon: u.icon,
         title: u.title,
         desc: u.desc,
@@ -716,12 +737,16 @@
     return shuffle(opts).slice(0, 3);
   }
 
+  // Draft currently on screen: { kind, makeOptions, onDone, options }
+  let currentDraft = null;
+
   function shuffle(arr) {
     return arr.slice().sort(() => Math.random() - 0.5);
   }
 
   // Pause-and-choose panel: used after each wave and on level-up
-  function openDraft({ kind, title, heading, options, onDone }) {
+  function openDraft({ kind, title, heading, makeOptions, onDone }) {
+    const options = makeOptions();
     if (!options.length) {
       if (onDone) onDone();
       return;
@@ -730,11 +755,19 @@
     Audio.levelUp();
     screenLevelUp.querySelector('.title-katakana').textContent = title;
     draftHeadingEl.textContent = heading;
+    currentDraft = { kind, makeOptions, onDone, options };
+    renderDraftCards();
+    screenLevelUp.classList.remove('hidden');
+  }
+
+  function renderDraftCards() {
+    const { kind, options } = currentDraft;
     draftCardsEl.innerHTML = '';
-    for (const opt of options) {
+    options.forEach((opt, i) => {
       const card = document.createElement('div');
       card.className = 'draft-card';
       card.innerHTML = `
+        <span class="draft-card-key">${i + 1}</span>
         <span class="draft-card-tag"></span>
         <span class="draft-card-icon"></span>
         <span class="draft-card-title"></span>
@@ -745,18 +778,33 @@
       card.querySelector('.draft-card-icon').textContent = opt.icon;
       card.querySelector('.draft-card-title').textContent = opt.title;
       card.querySelector('.draft-card-desc').textContent = opt.desc;
-      card.addEventListener('click', () => {
-        opt.pick();
-        screenLevelUp.classList.add('hidden');
-        renderPicks();
-        state = 'playing';
-        updateHUD();
-        if (onDone) onDone();
-      });
+      card.addEventListener('click', () => pickDraft(i));
       draftCardsEl.appendChild(card);
-    }
-    screenLevelUp.classList.remove('hidden');
+    });
+    btnReroll.textContent = `ПЕРЕБРОСИТЬ (${player.rerolls}) · R`;
+    btnReroll.disabled = player.rerolls <= 0;
   }
+
+  function pickDraft(i) {
+    if (!currentDraft || !currentDraft.options[i]) return;
+    const { options, onDone } = currentDraft;
+    currentDraft = null;
+    options[i].pick();
+    screenLevelUp.classList.add('hidden');
+    renderPicks();
+    state = 'playing';
+    updateHUD();
+    if (onDone) onDone();
+  }
+
+  function rerollDraft() {
+    if (!currentDraft || player.rerolls <= 0) return;
+    player.rerolls--;
+    currentDraft.options = currentDraft.makeOptions();
+    renderDraftCards();
+  }
+
+  btnReroll.addEventListener('click', rerollDraft);
 
   function renderPicks() {
     passivesBar.innerHTML = '';
@@ -978,8 +1026,11 @@
         kind: 'ability',
         title: `ВОЛНА ${clearedWave} ПРОЙДЕНА`,
         heading: 'ВЫБЕРИ ТЕХНИКУ',
-        options: abilityOptions(),
-        onDone: () => startWave(clearedWave + 1),
+        makeOptions: abilityOptions,
+        onDone: () => {
+          player.rerolls = Math.min(4, player.rerolls + 1); // +1 reroll per cleared wave
+          startWave(clearedWave + 1);
+        },
       });
     }
 
@@ -1590,6 +1641,11 @@
   // --- Input Handlers ---
   window.addEventListener('keydown', (e) => {
     keys[e.code] = true;
+    if (state === 'levelup' && currentDraft) {
+      if (/^Digit[1-9]$/.test(e.code)) pickDraft(Number(e.code.slice(5)) - 1);
+      else if (e.code === 'KeyR') rerollDraft();
+      return;
+    }
     if (state === 'seal') {
       if (e.code === 'Escape') closeSeal();
       return;
